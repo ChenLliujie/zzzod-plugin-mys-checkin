@@ -36,7 +36,12 @@ def load_core():
         raise RuntimeError(f"无法加载签到内核: {core_file}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    is_new_config = not mod.CONFIG_FILE.exists()
     mod.CONFIG = mod.load_config()
+    if is_new_config:
+        # 插件仅提供米游社登录，首次初始化时默认关闭库街区/微博以免未登录导致退出码 1
+        mod.CONFIG["kuro"]["enabled"] = False
+        mod.CONFIG["weibo"]["enabled"] = False
     return mod
 
 

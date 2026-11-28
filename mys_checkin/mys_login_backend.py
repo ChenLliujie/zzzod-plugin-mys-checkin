@@ -31,7 +31,12 @@ def load_core():
         raise RuntimeError(f"无法加载签到内核: {core_file}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    is_new_config = not mod.CONFIG_FILE.exists()
     mod.CONFIG = mod.load_config()
+    if is_new_config:
+        # 插件仅提供米游社登录，首次初始化时默认关闭库街区/微博以免未登录导致退出码 1
+        mod.CONFIG["kuro"]["enabled"] = False
+        mod.CONFIG["weibo"]["enabled"] = False
     return mod
 
 
@@ -62,12 +67,19 @@ def get_status() -> dict:
 def send_sms(mobile: str) -> tuple[bool, str]:
     """向手机号发送登录验证码。号码只进本次函数内存。"""
     ck = load_core()
-    return ck.mi_sms_send(mobile)
+    ok, msg = ck.mi_sms_send(mobile)
+    # mi_sms_send 只在内存里生成 device_id，需落盘以免后续 verify_sms 重载配置时丢失
+    if ck.CONFIG["mihoyo"].get("device_id"):
+        ck.save_config(ck.CONFIG)
+    return ok, msg
 
 
 def verify_sms(mobile: str, code: str) -> tuple[bool, str]:
     """用手机号 + 验证码完成登录，成功后凭据由内核落盘 config.json。"""
     ck = load_core()
+    if not ck.CONFIG["mihoyo"].get("device_id"):
+        import uuid
+        ck.CONFIG["mihoyo"]["device_id"] = str(uuid.uuid4())
     return ck.mi_sms_verify(mobile, code)
 
 

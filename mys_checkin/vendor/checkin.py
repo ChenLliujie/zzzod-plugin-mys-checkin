@@ -357,12 +357,37 @@ def ds_x4(query: str = "") -> str:
     return f"{t},{r},{md5(f'salt={MI_PASSPORT_X4_SALT}&t={t}&r={r}&b=&q={query}')}"
 
 
-def mi_exchange_cookie_token(m: dict) -> bool:
-    """新登录的 stoken 换 cookie_token：走 passport 专用接口（对齐 MiyoQian 现网实现）。
+MI_COOKIE_TOKEN_EXCHANGE_URL = "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange"
 
-    旧接口 api-takumi/auth/api 对刚签发的 stoken 会拒绝（2026-09 收紧），
-    此接口要求 stoken 同时出现在查询参数与 cookie 中，并携带 DS(x4) 签名。
-    """
+
+def mi_exchange_cookie_token(m: dict) -> bool:
+    """用 stoken 换 cookie_token：优先走 passport ma-cn-session/app/exchange 接口，失败回退旧 v2 接口。"""
+    if m.get("mid"):
+        payload = {
+            "dst_token_type": 4,
+            "src_token": {
+                "token": m["stoken"],
+                "token_type": 1,
+            },
+            "mid": m["mid"],
+        }
+        body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        headers = mi_app_headers(m, body)
+        headers["x-rpc-app_version"] = "2.119.0"
+        data = http_request("POST", MI_COOKIE_TOKEN_EXCHANGE_URL, headers=headers, data=body)
+        token_val = (
+            (data.get("data") or {}).get("token", {}).get("token")
+            or (data.get("data") or {}).get("cookie_token")
+        )
+        if data.get("retcode") == 0 and token_val:
+            m["cookie_token"] = token_val
+            if not m.get("account_id"):
+                m["account_id"] = m.get("stuid", "")
+            save_config(CONFIG)
+            log.info("米游社 cookie_token 已通过 passport exchange 接口兑换成功")
+            return True
+        log.warning(f"passport exchange 兑换 cookie_token 失败：{data.get('retcode')} {data.get('message')}")
+
     query = f"stoken={m['stoken']}"
     headers = {
         "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) miHoYoBBS/{MI_VERSION}",
