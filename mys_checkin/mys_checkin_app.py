@@ -138,6 +138,22 @@ class MysCheckinApp(ZApplication):
         except Exception as e:
             log.warning(f'写结果失败: {e}')
 
+    def _disable_unconfigured_modules(self, cfg: dict) -> None:
+        """插件不提供库街区/微博登录入口；旧配置中若未填凭据但仍开启，运行前自动关闭以免退出码 1。"""
+        changed = False
+        for section, cred_key in (('kuro', 'token'), ('weibo', 'cookie')):
+            sec = cfg.get(section)
+            if isinstance(sec, dict) and sec.get('enabled') and not sec.get(cred_key):
+                sec['enabled'] = False
+                changed = True
+        if changed:
+            try:
+                with open(self.config_json, 'w', encoding='utf-8') as f:
+                    json.dump(cfg, f, ensure_ascii=False, indent=2)
+                log.info('[米游社签到] 已自动关闭未配置凭据的库街区/微博模块')
+            except Exception as e:
+                log.warning(f'更新 vendor/config.json 失败: {e}')
+
     # ---------- 节点 ----------
 
     @operation_node(name='凭据预检', is_start_node=True)
@@ -145,6 +161,7 @@ class MysCheckinApp(ZApplication):
         if not os.path.exists(self.checkin_py):
             return self.round_fail('vendor/checkin.py 缺失，插件安装不完整')
         cfg = self._load_json(self.config_json)
+        self._disable_unconfigured_modules(cfg)
         mi = cfg.get('mihoyo', {})
         if not (mi.get('stoken') or mi.get('cookie_token')):
             return self.round_fail(

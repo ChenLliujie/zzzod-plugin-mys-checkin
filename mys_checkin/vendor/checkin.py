@@ -309,7 +309,10 @@ def mi_stoken_cookie(m: dict) -> str:
 
 def mi_web_cookie(m: dict) -> str:
     account_id = m.get("account_id") or m.get("stuid", "")
-    return f"account_id={account_id};cookie_token={m['cookie_token']}"
+    token = m["cookie_token"]
+    if token.startswith("v2_"):
+        return f"account_mid_v2={m['mid']};account_id_v2={account_id};cookie_token_v2={token}"
+    return f"account_id={account_id};cookie_token={token}"
 
 
 def mi_web_headers(m: dict) -> dict:
@@ -360,8 +363,16 @@ def ds_x4(query: str = "") -> str:
 MI_COOKIE_TOKEN_EXCHANGE_URL = "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange"
 
 
+def _ensure_mi_device_id(m: dict) -> None:
+    """旧配置或异常登录可能遗留空 device_id，运行时自动补全并落盘。"""
+    if not m.get("device_id"):
+        m["device_id"] = str(uuid.uuid4())
+        save_config(CONFIG)
+
+
 def mi_exchange_cookie_token(m: dict) -> bool:
     """用 stoken 换 cookie_token：优先走 passport ma-cn-session/app/exchange 接口，失败回退旧 v2 接口。"""
+    _ensure_mi_device_id(m)
     if m.get("mid"):
         payload = {
             "dst_token_type": 4,
@@ -852,6 +863,7 @@ def mihoyo_run() -> tuple:
     if not m["stoken"]:
         log.warning("米游社尚未登录（缺少 stoken），请先执行：python checkin.py login")
         return False, ["尚未登录（缺少 stoken），请先执行登录"]
+    _ensure_mi_device_id(m)
 
     ok = True
     errors = []
